@@ -1,62 +1,74 @@
 ﻿using System;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
-using System.Text.RegularExpressions;
-using System.Windows;
-using Microsoft.Win32;
 
 namespace MyApp {
     static class Program {
         [DllImport("kernel32.dll")]
         public static extern bool AllocConsole();
 
-        [DllImport("kernel32.dll")]
-        public static extern bool FreeConsole();
-
         [STAThread]
         private static void Main() {
             _ = AllocConsole();
+            Console.WriteLine("DeleteNetworkX - 正在检查权限...");
 
-            //检查是否是以管理员启动
             if (!IsRunAsAdmin()) {
-                //创建启动对象
+                var processPath = Environment.ProcessPath
+                    ?? throw new InvalidOperationException("无法获取程序路径");
+                var dir = Path.GetDirectoryName(processPath) ?? Environment.CurrentDirectory;
+                var isDotnetHost = Path.GetFileNameWithoutExtension(processPath)
+                    .Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+
                 var startInfo = new ProcessStartInfo {
                     UseShellExecute = true,
-                    WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory,
-                    FileName =
-                        Process.GetCurrentProcess().MainModule.FileName ??
-                        throw new InvalidOperationException("获取本进程的文件位置失败"),
+                    WorkingDirectory = dir,
                     Verb = "runas",
                 };
-                _ = Process.Start(startInfo);
 
+                if (isDotnetHost) {
+                    startInfo.FileName = processPath;
+                    startInfo.Arguments = $"\"{Assembly.GetExecutingAssembly().Location}\"";
+                } else {
+                    startInfo.FileName = processPath;
+                }
+                try {
+                    _ = Process.Start(startInfo);
+                    Console.WriteLine("已请求管理员权限，请在弹出的 UAC 窗口中选择\"是\"。");
+                } catch (Exception ex) {
+                    Console.WriteLine($"启动管理员进程失败: {ex.Message}");
+                }
+
+                Console.WriteLine("按任意键退出...");
+                _ = Console.ReadKey();
                 return;
             }
 
-            //上面是申请权限的代码
+            Console.WriteLine("已获取管理员权限，开始清理...");
 
+            try {
+                string path1 = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles";
+                string path2 = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Signatures\Unmanaged";
+                string deletePattern = "网络";
 
-            String path1 = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\NetworkList\\Profiles";
-            String path2 = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\NetworkList\\Signatures\\Unmanaged";
-            String deletePattern = "网络";
+                new Reg(path1, deletePattern).Delete();
+                new Reg(path2, deletePattern).Delete();
 
-            Reg reg1 = new Reg(path1, deletePattern);
-            reg1.Delete();
-            Reg reg2 = new Reg(path2, deletePattern);
-            reg2.Delete();
+                Console.WriteLine("清理完成！");
+            } catch (Exception ex) {
+                Console.WriteLine($"错误: {ex.Message}");
+            }
 
-
+            Console.WriteLine("按任意键退出...");
+            _ = Console.ReadKey();
         }
+
         private static bool IsRunAsAdmin() {
-            //检查本程序是否是以Windows管理员身份运行
             using var wi = WindowsIdentity.GetCurrent();
             var wp = new WindowsPrincipal(wi);
-
             return wp.IsInRole(WindowsBuiltInRole.Administrator);
         }
-
     }
-    
 }

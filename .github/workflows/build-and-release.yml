@@ -25,8 +25,8 @@ jobs:
       run: dotnet build --configuration Release --no-restore
     
     - name: Publish
-      run: dotnet publish -c Release -o ./publish
-    
+      run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o ./publish
+
     - name: Create Release
       uses: softprops/action-gh-release@v1
       with:
